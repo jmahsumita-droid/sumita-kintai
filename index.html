@@ -103,6 +103,7 @@ function getLocation(retry) {
 
 function judgeTag(j, d) {
   if (j === '範囲内') return '<span class="tag in">範囲内</span>';
+  if (j === '許容範囲内') return '<span class="tag in">許容範囲内' + (d !== '' && d != null ? ' 約' + (d >= 1000 ? (d / 1000).toFixed(1) + 'km' : d + 'm') : '') + '</span>';
   if (j === '範囲外') return '<span class="tag out">範囲外' + (d !== '' && d != null ? ' 約' + d + 'm' : '') + '</span>';
   return '<span class="tag unk">' + esc(j || '') + '</span>';
 }
@@ -163,7 +164,7 @@ function viewRegister() {
       comps.map(c => '<option value="' + esc(c.id) + '">' + esc(c.name) + '</option>').join('') + '</select>' +
       '<div class="muted">一覧にない場合は管理者に連絡してください。</div></div>' +
     '<div class="card" style="margin-top:14px;background:#f8fafc"><b>位置情報の取り扱い</b><div class="muted" style="margin-top:6px">' +
-      '出勤・退勤・現場移動を打刻した瞬間だけ、スマホの位置（緯度・経度と誤差）を取得します。勤務中の追跡や勤務時間外の取得はしません。' +
+      '出勤・退勤・入場退場記録（現場の移動）を打刻した瞬間だけ、スマホの位置（緯度・経度と誤差）を取得します。勤務中の追跡や勤務時間外の取得はしません。' +
       '目的は「打刻した現場にいたことの確認」に限ります。位置（座標）を見られるのは管理者だけで、本人や職長には「範囲内／範囲外」の判定だけを表示します。' +
       '座標は一定期間（設定で決めた月数）を過ぎると削除します。</div>' +
       '<label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="r_consent" style="width:22px;height:22px">上記に同意します</label></div>' +
@@ -217,35 +218,44 @@ async function viewPunch() {
   } else {
     show(head + '<div class="card"><h2>退勤</h2>' + locLine +
       '<button class="btn ng" id="p_out">退勤する（' + esc(st.open.site) + '）</button></div>' +
-      '<div class="card"><h2>現場を移動する</h2><div class="muted">移動先を選ぶと、今の現場の退勤と移動先の出勤を同時に記録します。</div>' +
-      siteListHtml(sites.filter(s => s.code !== st.open.site), '') + '<button class="btn sub" id="p_move">この現場へ移動</button></div>');
+      '<div class="card"><h2>入場退場記録（現場の移動）</h2><div class="muted">入場する現場を選ぶと、今の現場の退場と、選んだ現場への入場を同時に記録します。</div>' +
+      siteListHtml(sites.filter(s => s.code !== st.open.site), '') + '<button class="btn sub" id="p_move">今の現場を退場してこの現場に入場</button></div>');
     document.getElementById('p_out').onclick = () => doPunch('out', st.open.site);
     document.getElementById('p_move').onclick = () => doPunch('move', selectedSite());
   }
   const q = document.getElementById('s_q');
   if (q) q.oninput = () => {
     const k = q.value.trim();
-    document.querySelectorAll('.site').forEach(el => el.style.display = !k || el.dataset.k.indexOf(k) >= 0 ? '' : 'none');
+    document.querySelectorAll('.site').forEach(el => el.style.display = !k || el.dataset.k.indexOf(k) >= 0 || el.querySelector('#s_free') ? '' : 'none');
   };
 }
 
+function freeSiteHtml(checked) {
+  return '<label class="site" data-k="一覧にない 手入力"><input type="radio" name="site" value="手入力"' + (checked ? ' checked' : '') + '>' +
+    '<div style="flex:1"><div class="nm">一覧にない現場（現場名を手で入力）</div>' +
+    '<input type="text" id="s_free" maxlength="50" placeholder="現場名・場所を入力" style="margin-top:6px" onfocus="this.closest(\'label\').querySelector(\'input[type=radio]\').checked=true">' +
+    '<div class="muted">位置の照合ができないため、管理者の確認対象になります。</div></div></label>';
+}
+
 function siteListHtml(sites, sel) {
-  if (!sites.length) return '<div class="err">選べる現場がありません。管理者に連絡してください。</div>';
+  if (!sites.length) return '<div class="err">候補に出る現場がありません。下の欄に現場名を入れて打刻してください。</div><div>' + freeSiteHtml(true) + '</div>';
   const first = sel || sites[0].code;
   return (sites.length > 6 ? '<input type="text" id="s_q" placeholder="工事番号・現場名・住所で探す" style="margin:8px 0">' : '') +
     '<div>' + sites.map(s => '<label class="site" data-k="' + esc(s.code + ' ' + s.name + ' ' + (s.address || '')) + '"><input type="radio" name="site" value="' + esc(s.code) + '"' + (s.code === first ? ' checked' : '') + '>' +
       '<div><div class="nm">' + esc(s.code) + ' ' + esc(s.name) + (s.support ? '<span class="tag sup">今日の応援先</span>' : '') + (s.last ? '<span class="tag sup">前回</span>' : '') + '</div>' +
-      '<div class="muted">' + esc(s.address || '') + (s.distance != null ? '　約' + (s.distance >= 1000 ? (s.distance / 1000).toFixed(1) + 'km' : s.distance + 'm') : '') + '</div></div></label>').join('') + '</div>';
+      '<div class="muted">' + esc(s.address || '') + (s.distance != null ? '　約' + (s.distance >= 1000 ? (s.distance / 1000).toFixed(1) + 'km' : s.distance + 'm') : '') + '</div></div></label>').join('') + freeSiteHtml(false) + '</div>';
 }
 function selectedSite() { const r = document.querySelector('input[name=site]:checked'); return r ? r.value : ''; }
 
 async function doPunch(type, site) {
   if (!site) { alert('現場を選んでください'); return; }
+  const siteName = site === '手入力' ? v('s_free') : '';
+  if (site === '手入力' && !siteName) { alert('現場名を入れてください'); return; }
   loading('記録しています…');
   const loc = ctx.loc || {};
   try {
-    const r = await api('punch', { type: type, site: site, reqId: reqId(), lat: loc.lat, lng: loc.lng, acc: loc.acc, locError: loc.error || '' });
-    if (r.already) { alert('すでに出勤済みです（' + r.open.time + ' ' + r.open.siteName + '）。現場が変わる場合は「現場を移動する」を使ってください。'); ctx.init = await api('init'); return viewPunch(); }
+    const r = await api('punch', { type: type, site: site, siteName: siteName, reqId: reqId(), lat: loc.lat, lng: loc.lng, acc: loc.acc, locError: loc.error || '' });
+    if (r.already) { alert('すでに出勤済みです（' + r.open.time + ' ' + r.open.siteName + '）。現場が変わる場合は「入場退場記録」を使ってください。'); ctx.init = await api('init'); return viewPunch(); }
     await talkLog(r);
     ctx.init = await api('init');
     showResult(r);
@@ -256,7 +266,7 @@ async function talkLog(r) {
   if (!ctx.init.settings.talkLog) return;
   try {
     if (liff.isInClient() && liff.isApiAvailable && liff.getContext() && liff.getContext().type === 'utou') {
-      const k = r.punches.length === 2 ? '現場移動' : r.punches[0].kind;
+      const k = r.punches.length === 2 ? '入場退場記録' : r.punches[0].kind;
       await liff.sendMessages([{ type: 'text', text: '【打刻】' + k + ' ' + r.punches[r.punches.length - 1].site }]);
     }
   } catch (e) { /* トークに残せなくても打刻は記録済み */ }
@@ -265,7 +275,7 @@ async function talkLog(r) {
 function showResult(r) {
   const move = r.punches.length === 2;
   const p = r.punches[r.punches.length - 1];
-  const kind = move ? '現場の移動' : p.kind;
+  const kind = move ? '入場退場記録' : p.kind;
   const s = ctx.init.settings;
   let html = '<div class="card result' + (r.flagged ? ' flag' : '') + '"><h2>' + esc(kind) + 'を受け付けました' + (r.flagged ? '（確認対象）' : '') + '</h2>' +
     '<div class="big">' + esc(r.time) + '</div><div class="muted">' + esc(r.date) + '</div>' +
@@ -372,11 +382,13 @@ async function viewApply(forUser) {
   show('<div class="card"><h2>' + (forUser ? esc(forUser.name) + ' さんの代理入力' : '申請') + '</h2>' +
     (forUser ? '' : '<label class="f">種類</label><select id="a_kind">' + kinds.map(k => '<option value="' + k + '">' + labels[k] + '</option>').join('') + '</select>') +
     '<label class="f">対象日</label><input type="date" id="a_date" value="' + today() + '" max="' + today() + '">' +
-    '<div id="a_pk"><label class="f">出勤／退勤</label><select id="a_punchKind"><option>出勤</option><option>退勤</option></select></div>' +
-    '<div id="a_tm"><label class="f">正しい時刻</label><input type="time" id="a_time"></div>' +
+    '<div id="a_pk"><label class="f">出勤／退勤</label><select id="a_punchKind"><option>出勤</option><option>退勤</option><option value="出勤・退勤">出勤と退勤（両方）</option></select></div>' +
+    '<div id="a_tm"><label class="f" id="a_timeLabel">正しい時刻</label><input type="time" id="a_time">' +
+    '<div id="a_tm2" class="hide"><label class="f">退勤の時刻</label><input type="time" id="a_time2"></div></div>' +
     '<div id="a_st"><label class="f">現場</label><select id="a_site"><option value="">選んでください</option>' + sites.map(s => '<option value="' + esc(s.code) + '">' + esc(s.code + ' ' + s.name) + '</option>').join('') + '</select></div>' +
     '<div id="a_tg"><label class="f">対象の打刻</label><select id="a_target"><option value="">対象日を選ぶと表示されます</option></select></div>' +
     '<label class="f">理由（必須）</label><textarea id="a_reason" placeholder="例：スマホの電池が切れていた"></textarea>' +
+    '<div id="a_warn" class="err hide">打刻忘れの申請をすると、申請内容は管理者のLINEに直接通知されます。</div>' +
     '<div class="muted">申請は管理者が承認するまで記録に反映されません。期限は対象日から' + ctx.init.settings.applyDays + '日以内です。</div>' +
     '<button class="btn" id="a_go">確認する</button></div>');
   const kindEl = document.getElementById('a_kind');
@@ -387,6 +399,10 @@ async function viewApply(forUser) {
     toggle('a_tm', k === '事後申請' || k === '時刻変更' || k === '代理入力');
     toggle('a_st', k === '事後申請' || k === '現場変更' || k === '代理入力');
     toggle('a_tg', k === '時刻変更' || k === '現場変更' || k === '取り消し');
+    toggle('a_warn', k === '事後申請' || k === '代理入力');
+    const both = (k === '事後申請' || k === '代理入力') && v('a_punchKind') === '出勤・退勤';
+    toggle('a_tm2', both);
+    document.getElementById('a_timeLabel').textContent = both ? '出勤の時刻' : '正しい時刻';
     if (!document.getElementById('a_tg').classList.contains('hide')) loadTargets();
   };
   const loadTargets = async () => {
@@ -401,20 +417,24 @@ async function viewApply(forUser) {
   };
   if (kindEl) kindEl.onchange = layout;
   document.getElementById('a_date').onchange = layout;
+  document.getElementById('a_punchKind').onchange = layout;
   layout();
   document.getElementById('a_go').onclick = () => {
-    const d = { kind: kind(), date: v('a_date'), punchKind: v('a_punchKind'), time: v('a_time'), site: v('a_site'), targetPid: v('a_target'), reason: v('a_reason'), forUser: forUser ? forUser.id : '' };
+    const d = { kind: kind(), date: v('a_date'), punchKind: v('a_punchKind'), time: v('a_time'), time2: v('a_time2'), site: v('a_site'), targetPid: v('a_target'), reason: v('a_reason'), forUser: forUser ? forUser.id : '' };
     const k = d.kind;
     if (!d.reason) { alert('理由を入れてください'); return; }
     if ((k === '事後申請' || k === '時刻変更' || k === '代理入力') && !d.time) { alert('時刻を入れてください'); return; }
+    const both = (k === '事後申請' || k === '代理入力') && d.punchKind === '出勤・退勤';
+    if (both && !d.time2) { alert('退勤の時刻を入れてください'); return; }
     if ((k === '事後申請' || k === '現場変更' || k === '代理入力') && !d.site) { alert('現場を選んでください'); return; }
     if ((k === '時刻変更' || k === '現場変更' || k === '取り消し') && !d.targetPid) { alert('対象の打刻を選んでください'); return; }
     const rows = [['種類', labels[k]], ['対象日', d.date]];
     if (!document.getElementById('a_pk').classList.contains('hide')) rows.push(['出勤／退勤', d.punchKind]);
-    if (d.time && !document.getElementById('a_tm').classList.contains('hide')) rows.push(['時刻', d.time]);
+    if (d.time && !document.getElementById('a_tm').classList.contains('hide')) rows.push(['時刻', both ? d.time + '～' + d.time2 : d.time]);
     if (d.site && !document.getElementById('a_st').classList.contains('hide')) rows.push(['現場', d.site]);
     if (d.targetPid) { const o = document.getElementById('a_target'); rows.push(['対象', o.options[o.selectedIndex].text]); }
     rows.push(['理由', d.reason]);
+    if (k === '事後申請' || k === '代理入力') rows.push(['通知', '管理者のLINEに直接通知されます']);
     confirmBox('この内容で申請しますか？', rows, async () => {
       loading('送信しています…');
       try { const r = await api('apply', d); show('<div class="info">' + esc(r.message) + '</div><button class="btn sub" onclick="route(\'records\')">記録を見る</button>'); }
