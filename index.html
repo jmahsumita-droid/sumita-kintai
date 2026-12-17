@@ -54,7 +54,7 @@
 <body>
 <header><div class="co" id="co">出退勤記録</div><div class="who" id="who">読み込み中…</div></header>
 <nav id="nav" class="hide">
-  <a data-m="punch">打刻</a><a data-m="records">記録</a><a data-m="apply">申請</a><a data-m="contact">連絡</a><a data-m="crew" id="navCrew" class="hide">出面</a>
+  <a data-m="punch">打刻</a><a data-m="records">記録</a><a data-m="hub">連絡・申請</a><a data-m="crew" id="navCrew" class="hide">出面</a>
 </nav>
 <main id="app"><div class="spinner">読み込み中…</div></main>
 
@@ -143,8 +143,7 @@ function route(m) {
   document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.dataset.m === m));
   if (m === 'register') return viewRegister();
   if (m === 'records') return viewRecords();
-  if (m === 'apply') return viewApply();
-  if (m === 'contact') return viewContact();
+  if (m === 'hub' || m === 'apply' || m === 'contact') { document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.dataset.m === 'hub')); return viewHub(); }
   if (m === 'crew') return viewCrew();
   return viewPunch();
 }
@@ -216,11 +215,24 @@ async function viewPunch() {
       '<button class="btn ok" id="p_in">この現場で出勤</button></div>');
     document.getElementById('p_in').onclick = () => doPunch('in', selectedSite());
   } else {
+    const now = new Date(Date.now() + 9 * 3600000).toISOString().slice(11, 16);
+    const full = st.settings.fullTime || '17:00';
+    const early = now < full;
+    const brkOpts = '<option value="">自動（午前30分・昼1時間・午後30分）</option>' +
+      Array.from({ length: 17 }, (_, i) => i * 15).map(m => '<option value="' + m + '">' + (m >= 60 ? Math.floor(m / 60) + '時間' + (m % 60 ? (m % 60) + '分' : '') : m + '分') + '</option>').join('');
     show(head + '<div class="card"><h2>退勤</h2>' + locLine +
+      '<label class="f">今日の休憩（合計）</label><select id="p_brk">' + brkOpts + '</select>' +
+      '<div class="muted">休憩を打刻した日はその時間、選ばなければ自動（勤務と重なる分だけ）で引きます。</div>' +
+      (early ? '<label class="f">早く上がる理由（' + esc(full) + 'より前の退勤）</label><select id="p_rsn"><option value="">選んでください</option><option>自己都合</option><option>元請都合</option><option>会社都合</option></select>' +
+        '<div class="muted">元請都合・会社都合は1人工。自己都合は退勤時刻で0.25人工刻み（10時前は管理者が決めます）。</div>' : '') +
       '<button class="btn ng" id="p_out">退勤する（' + esc(st.open.site) + '）</button></div>' +
       '<div class="card"><h2>入場退場記録（現場の移動）</h2><div class="muted">入場する現場を選ぶと、今の現場の退場と、選んだ現場への入場を同時に記録します。</div>' +
       siteListHtml(sites.filter(s => s.code !== st.open.site), '') + '<button class="btn sub" id="p_move">今の現場を退場してこの現場に入場</button></div>');
-    document.getElementById('p_out').onclick = () => doPunch('out', st.open.site);
+    document.getElementById('p_out').onclick = () => {
+      const rsn = document.getElementById('p_rsn');
+      if (rsn && !rsn.value) { alert('早く上がる理由を選んでください'); return; }
+      doPunch('out', st.open.site, { breakMin: v('p_brk'), leaveReason: rsn ? rsn.value : '' });
+    };
     document.getElementById('p_move').onclick = () => doPunch('move', selectedSite());
   }
   const q = document.getElementById('s_q');
@@ -247,14 +259,14 @@ function siteListHtml(sites, sel) {
 }
 function selectedSite() { const r = document.querySelector('input[name=site]:checked'); return r ? r.value : ''; }
 
-async function doPunch(type, site) {
+async function doPunch(type, site, extra) {
   if (!site) { alert('現場を選んでください'); return; }
   const siteName = site === '手入力' ? v('s_free') : '';
   if (site === '手入力' && !siteName) { alert('現場名を入れてください'); return; }
   loading('記録しています…');
   const loc = ctx.loc || {};
   try {
-    const r = await api('punch', { type: type, site: site, siteName: siteName, reqId: reqId(), lat: loc.lat, lng: loc.lng, acc: loc.acc, locError: loc.error || '' });
+    const r = await api('punch', Object.assign({ type: type, site: site, siteName: siteName, reqId: reqId(), lat: loc.lat, lng: loc.lng, acc: loc.acc, locError: loc.error || '' }, extra || {}));
     if (r.already) { alert('すでに出勤済みです（' + r.open.time + ' ' + r.open.siteName + '）。現場が変わる場合は「入場退場記録」を使ってください。'); ctx.init = await api('init'); return viewPunch(); }
     await talkLog(r);
     ctx.init = await api('init');
@@ -285,6 +297,7 @@ function showResult(r) {
   if (r.workMin != null) {
     html += r.kubun === 'A' ? '<div style="margin-top:8px">本日の時間：' + fmtMin(r.workMin) + '（休憩' + r.breakMin + '分を除く速報値）</div>'
       : '<div style="margin-top:8px">入場 ' + esc(r.firstIn) + '～退場 ' + esc(r.lastOut) + '</div>';
+    if (r.ninku != null) html += '<div>本日の人工：' + esc(r.ninku) + (r.ninku === 0 ? '（管理者が決めます）' : '') + '</div>';
     html += '<div>お疲れさまでした</div>';
   }
   html += '</div>';
@@ -372,15 +385,15 @@ async function viewRecords(month) {
 // ============================================================
 // 申請（打ち忘れ・間違い・代理入力）
 // ============================================================
-async function viewApply(forUser) {
+async function viewApply(forUser, preset) {
   loading('読み込んでいます…');
   let sites = [];
   try { sites = (await api('sites', {})).sites; } catch (e) { show(errBox(e.message)); return; }
   const A = ctx.init.user.kubun === 'A';
   const kinds = forUser ? ['代理入力'] : ['事後申請', '時刻変更', '現場変更', '取り消し', '欠勤'].concat(A ? ['有給'] : []);
-  const labels = { 事後申請: '打ち忘れの追加', 時刻変更: '時刻の間違い', 現場変更: '現場の間違い', 取り消し: '打刻の取り消し', 欠勤: '欠勤に変更', 有給: '有給に変更', 代理入力: '代理入力' };
-  show('<div class="card"><h2>' + (forUser ? esc(forUser.name) + ' さんの代理入力' : '申請') + '</h2>' +
-    (forUser ? '' : '<label class="f">種類</label><select id="a_kind">' + kinds.map(k => '<option value="' + k + '">' + labels[k] + '</option>').join('') + '</select>') +
+  const labels = { 事後申請: '打ち忘れの追加', 時刻変更: '時刻の間違い', 現場変更: '現場の間違い', 取り消し: '打刻の取り消し', 欠勤: '欠勤に変更', 有給: '有給（先の予定も申請できます）', 代理入力: '代理入力' };
+  show('<div class="card"><h2>' + (forUser ? esc(forUser.name) + ' さんの代理入力' : preset === '有給' ? '有給の申請' : '打刻忘れ・修正の申請') + '</h2>' +
+    (forUser ? '' : '<label class="f">種類</label><select id="a_kind">' + kinds.map(k => '<option value="' + k + '"' + (k === preset ? ' selected' : '') + '>' + labels[k] + '</option>').join('') + '</select>') +
     '<label class="f">対象日</label><input type="date" id="a_date" value="' + today() + '" max="' + today() + '">' +
     '<div id="a_pk"><label class="f">出勤／退勤</label><select id="a_punchKind"><option>出勤</option><option>退勤</option><option value="出勤・退勤">出勤と退勤（両方）</option></select></div>' +
     '<div id="a_tm"><label class="f" id="a_timeLabel">正しい時刻</label><input type="time" id="a_time">' +
@@ -395,6 +408,8 @@ async function viewApply(forUser) {
   const kind = () => forUser ? '代理入力' : kindEl.value;
   const layout = () => {
     const k = kind();
+    const dt = document.getElementById('a_date');
+    if (k === '有給') dt.removeAttribute('max'); else { dt.setAttribute('max', today()); if (dt.value > today()) dt.value = today(); }
     toggle('a_pk', k === '事後申請' || k === '代理入力');
     toggle('a_tm', k === '事後申請' || k === '時刻変更' || k === '代理入力');
     toggle('a_st', k === '事後申請' || k === '現場変更' || k === '代理入力');
@@ -438,8 +453,8 @@ async function viewApply(forUser) {
     confirmBox('この内容で申請しますか？', rows, async () => {
       loading('送信しています…');
       try { const r = await api('apply', d); show('<div class="info">' + esc(r.message) + '</div><button class="btn sub" onclick="route(\'records\')">記録を見る</button>'); }
-      catch (e) { show(errBox(e.message) + '<button class="btn sub" onclick="route(\'apply\')">戻る</button>'); }
-    }, () => viewApply(forUser));
+      catch (e) { show(errBox(e.message) + '<button class="btn sub" onclick="route(\'hub\')">戻る</button>'); }
+    }, () => viewApply(forUser, preset));
   };
 }
 function toggle(id, on) { document.getElementById(id).classList.toggle('hide', !on); }
@@ -447,10 +462,23 @@ function toggle(id, on) { document.getElementById(id).classList.toggle('hide', !
 // ============================================================
 // 連絡（休み・遅れ）
 // ============================================================
+function viewHub() {
+  const A = ctx.init.user.kubun === 'A';
+  show('<div class="card"><h2>連絡・申請</h2><div class="muted">したいことを選んでください。</div>' +
+    '<button class="btn" id="h_contact">休み・遅刻・早退の連絡</button>' +
+    (A ? '<button class="btn" id="h_paid">有給の申請（先の予定もOK）</button>' : '') +
+    '<button class="btn" id="h_apply">打刻忘れ・間違いの申請</button>' +
+    '<div class="muted">打刻忘れの申請は管理者のLINEに通知されます。申請は管理者が承認すると記録に反映されます。</div></div>');
+  document.getElementById('h_contact').onclick = viewContact;
+  if (A) document.getElementById('h_paid').onclick = () => viewApply(null, '有給');
+  document.getElementById('h_apply').onclick = () => viewApply(null, '事後申請');
+}
+
 function viewContact() {
   const A = ctx.init.user.kubun === 'A';
-  show('<div class="card"><h2>連絡（休み・遅れ）</h2>' +
-    '<label class="f">種類</label><select id="c_kind"><option>欠勤</option>' + (A ? '<option>有給</option>' : '') + '<option>遅刻</option><option>早退</option></select>' +
+  show('<div class="card"><h2>休み・遅刻・早退の連絡</h2>' +
+    '<label class="f">種類</label><select id="c_kind"><option>欠勤</option><option>遅刻</option><option>早退</option></select>' +
+    (A ? '<div class="muted">有給は「連絡・申請」の「有給の申請」から出してください。</div>' : '') +
     '<label class="f">日付</label><input type="date" id="c_date" value="' + today() + '" min="' + today() + '">' +
     '<div id="c_tm" class="hide"><label class="f" id="c_tml">到着予定時刻</label><input type="time" id="c_time"></div>' +
     '<label class="f">理由・連絡事項</label><textarea id="c_reason"></textarea>' +
@@ -467,7 +495,7 @@ function viewContact() {
     confirmBox('この内容で連絡しますか？', rows, async () => {
       loading('送信しています…');
       try { const r = await api('contact', d); show('<div class="info">' + esc(r.message) + '</div>'); }
-      catch (e) { show(errBox(e.message) + '<button class="btn sub" onclick="route(\'contact\')">戻る</button>'); }
+      catch (e) { show(errBox(e.message) + '<button class="btn sub" onclick="route(\'hub\')">戻る</button>'); }
     }, viewContact);
   };
 }
