@@ -49,6 +49,9 @@
   .spinner { text-align:center; padding:40px 0; color:var(--sub); }
   .kv { display:flex; justify-content:space-between; padding:4px 0; }
   .hide { display:none; }
+  .chk { display:flex; align-items:flex-start; gap:10px; padding:10px 0; }
+  .chk input { width:22px; height:22px; flex:0 0 auto; margin-top:2px; }
+  .chk .nm { font-weight:600; }
 </style>
 </head>
 <body>
@@ -212,6 +215,7 @@ async function viewPunch() {
     : '<div class="muted">現在地を確認しました（誤差 約' + Math.round(loc.acc) + 'm）</div>';
   if (!st.open) {
     show('<div class="card"><h2>出勤</h2><div class="muted">出勤する現場</div><div class="big" id="p_sel"></div>' +
+      '<label class="chk"><input type="checkbox" id="p_late"><div><div class="nm">遅刻で出勤する</div><div class="muted">遅れて来た日だけ。出勤時刻で人工が決まります（10時まで0.75・13時まで0.5・15時まで0.25）。</div></div></label>' +
       '<button class="btn ok" id="p_in">この現場で出勤する</button>' + locLine + '</div>' +
       '<div class="card"><h2>ほかの現場にする</h2><div class="muted">下から選ぶと、上の「出勤する現場」が変わります。</div>' + siteListHtml(sites, '') + '</div>');
     const showSel = () => {
@@ -222,11 +226,8 @@ async function viewPunch() {
     document.querySelectorAll('input[name=site]').forEach(r => r.addEventListener('change', () => { showSel(); if (r.value !== '手入力') window.scrollTo({ top: 0, behavior: 'smooth' }); }));
     const fr = document.getElementById('s_free'); if (fr) fr.addEventListener('input', showSel);
     showSel();
-    document.getElementById('p_in').onclick = () => doPunch('in', selectedSite());
+    document.getElementById('p_in').onclick = () => doPunch('in', selectedSite(), { late: document.getElementById('p_late').checked });
   } else {
-    const now = new Date(Date.now() + 9 * 3600000).toISOString().slice(11, 16);
-    const full = st.settings.fullTime || '17:00';
-    const early = now < full;
     const brkOpts = '<option value="">自動（午前30分・昼1時間・午後30分）</option>' +
       Array.from({ length: 17 }, (_, i) => i * 15).map(m => '<option value="' + m + '">' + (m >= 60 ? Math.floor(m / 60) + '時間' + (m % 60 ? (m % 60) + '分' : '') : m + '分') + '</option>').join('');
     show(head + '<div class="card"><h2>退勤</h2>' + locLine +
@@ -234,16 +235,17 @@ async function viewPunch() {
       '<label class="f">備考（あれば）</label><input type="text" id="p_wnote" maxlength="200" placeholder="例：雨で午後中止、材料不足など">' +
       '<label class="f">今日の休憩（合計）</label><select id="p_brk">' + brkOpts + '</select>' +
       '<div class="muted">休憩を打刻した日はその時間、選ばなければ自動（勤務と重なる分だけ）で引きます。</div>' +
-      (early ? '<label class="f">早く上がる理由（' + esc(full) + 'より前の退勤）</label><select id="p_rsn"><option value="">選んでください</option><option>自己都合</option><option>元請都合</option><option>会社都合</option></select>' +
-        '<div class="muted">元請都合・会社都合は1人工。自己都合は退勤時刻で0.25人工刻み（10時前は管理者が決めます）。</div>' : '') +
+      '<label class="chk"><input type="checkbox" id="p_early"><div><div class="nm">早退する</div><div class="muted">早く上がる日だけ。退勤時刻で人工が決まります（15時から0.75・12時から0.5・10時から0.25）。普通に退勤するなら何時でも1人工です。</div></div></label>' +
+      '<div id="p_rsnbox" class="hide"><label class="f">早退の理由</label><select id="p_rsn"><option value="">選んでください</option><option>自己都合</option><option>元請・現場の都合</option><option>会社都合</option><option>仕事が早く終わった</option><option>その他</option></select></div>' +
       '<button class="btn ng" id="p_out">退勤する（' + esc(st.open.site) + '）</button></div>' +
       '<div class="card"><h2>入場退場記録（現場の移動）</h2><div class="muted">入場する現場を選ぶと、今の現場の退場と、選んだ現場への入場を同時に記録します。</div>' +
       siteListHtml(sites.filter(s => s.code !== st.open.site), '') + '<button class="btn sub" id="p_move">今の現場を退場してこの現場に入場</button></div>');
     document.getElementById('p_out').onclick = () => {
-      const rsn = document.getElementById('p_rsn');
-      if (rsn && !rsn.value) { alert('早く上がる理由を選んでください'); return; }
-      doPunch('out', st.open.site, { breakMin: v('p_brk'), leaveReason: rsn ? rsn.value : '', work: v('p_work'), workNote: v('p_wnote') });
+      const early = document.getElementById('p_early').checked;
+      if (early && !v('p_rsn')) { alert('早退の理由を選んでください'); return; }
+      doPunch('out', st.open.site, { breakMin: v('p_brk'), early: early, leaveReason: early ? v('p_rsn') : '', work: v('p_work'), workNote: v('p_wnote') });
     };
+    document.getElementById('p_early').onchange = (e) => document.getElementById('p_rsnbox').classList.toggle('hide', !e.target.checked);
     document.getElementById('p_move').onclick = () => doPunch('move', selectedSite());
   }
   const q = document.getElementById('s_q');
