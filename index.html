@@ -211,8 +211,17 @@ async function viewPunch() {
   const locLine = loc.error ? '<div class="err">位置：' + esc(loc.error) + '。このまま打刻すると「取得不可」で記録され、管理者の確認対象になります。' + locHelp() + '</div>'
     : '<div class="muted">現在地を確認しました（誤差 約' + Math.round(loc.acc) + 'm）</div>';
   if (!st.open) {
-    show(head + '<div class="card"><h2>現場を選んでください</h2>' + locLine + siteListHtml(sites, '') +
-      '<button class="btn ok" id="p_in">この現場で出勤</button></div>');
+    show('<div class="card"><h2>出勤</h2><div class="muted">出勤する現場</div><div class="big" id="p_sel"></div>' +
+      '<button class="btn ok" id="p_in">この現場で出勤する</button>' + locLine + '</div>' +
+      '<div class="card"><h2>ほかの現場にする</h2><div class="muted">下から選ぶと、上の「出勤する現場」が変わります。</div>' + siteListHtml(sites, '') + '</div>');
+    const showSel = () => {
+      const c = selectedSite();
+      const s = sites.find(x => x.code === c);
+      document.getElementById('p_sel').textContent = c === '手入力' ? '手入力：' + (v('s_free') || '（現場名を入力してください）') : s ? s.code + ' ' + s.name : '（現場を選んでください）';
+    };
+    document.querySelectorAll('input[name=site]').forEach(r => r.addEventListener('change', () => { showSel(); if (r.value !== '手入力') window.scrollTo({ top: 0, behavior: 'smooth' }); }));
+    const fr = document.getElementById('s_free'); if (fr) fr.addEventListener('input', showSel);
+    showSel();
     document.getElementById('p_in').onclick = () => doPunch('in', selectedSite());
   } else {
     const now = new Date(Date.now() + 9 * 3600000).toISOString().slice(11, 16);
@@ -221,6 +230,8 @@ async function viewPunch() {
     const brkOpts = '<option value="">自動（午前30分・昼1時間・午後30分）</option>' +
       Array.from({ length: 17 }, (_, i) => i * 15).map(m => '<option value="' + m + '">' + (m >= 60 ? Math.floor(m / 60) + '時間' + (m % 60 ? (m % 60) + '分' : '') : m + '分') + '</option>').join('');
     show(head + '<div class="card"><h2>退勤</h2>' + locLine +
+      '<label class="f">今日の仕事内容</label><input type="text" id="p_work" maxlength="200" placeholder="例：3F壁型枠建込み">' +
+      '<label class="f">備考（あれば）</label><input type="text" id="p_wnote" maxlength="200" placeholder="例：雨で午後中止、材料不足など">' +
       '<label class="f">今日の休憩（合計）</label><select id="p_brk">' + brkOpts + '</select>' +
       '<div class="muted">休憩を打刻した日はその時間、選ばなければ自動（勤務と重なる分だけ）で引きます。</div>' +
       (early ? '<label class="f">早く上がる理由（' + esc(full) + 'より前の退勤）</label><select id="p_rsn"><option value="">選んでください</option><option>自己都合</option><option>元請都合</option><option>会社都合</option></select>' +
@@ -231,7 +242,7 @@ async function viewPunch() {
     document.getElementById('p_out').onclick = () => {
       const rsn = document.getElementById('p_rsn');
       if (rsn && !rsn.value) { alert('早く上がる理由を選んでください'); return; }
-      doPunch('out', st.open.site, { breakMin: v('p_brk'), leaveReason: rsn ? rsn.value : '' });
+      doPunch('out', st.open.site, { breakMin: v('p_brk'), leaveReason: rsn ? rsn.value : '', work: v('p_work'), workNote: v('p_wnote') });
     };
     document.getElementById('p_move').onclick = () => doPunch('move', selectedSite());
   }
