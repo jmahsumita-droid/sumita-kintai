@@ -235,7 +235,7 @@ async function viewPunch() {
       '<label class="f">備考（あれば）</label><input type="text" id="p_wnote" maxlength="200" placeholder="例：雨で午後中止、材料不足など">' +
       '<label class="f">今日の休憩（合計）</label><select id="p_brk">' + brkOpts + '</select>' +
       '<div class="muted">休憩を打刻した日はその時間、選ばなければ自動（勤務と重なる分だけ）で引きます。</div>' +
-      '<label class="chk"><input type="checkbox" id="p_early"><div><div class="nm">早退する</div><div class="muted">早く上がる日だけ。退勤時刻で人工が決まります（15時から0.75・12時から0.5・10時から0.25）。普通に退勤するなら何時でも1人工です。</div></div></label>' +
+      '<label class="chk"><input type="checkbox" id="p_early"><div><div class="nm">早退する</div><div class="muted">早く上がる日だけ。元請・現場の都合と会社都合は1人工、それ以外は退勤時刻で人工が決まります（15時から0.75・12時から0.5・10時から0.25）。普通に退勤するなら何時でも1人工です。</div></div></label>' +
       '<div id="p_rsnbox" class="hide"><label class="f">早退の理由</label><select id="p_rsn"><option value="">選んでください</option><option>自己都合</option><option>元請・現場の都合</option><option>会社都合</option><option>仕事が早く終わった</option><option>その他</option></select></div>' +
       '<button class="btn ng" id="p_out">退勤する（' + esc(st.open.site) + '）</button></div>' +
       '<div class="card"><h2>入場退場記録（現場の移動）</h2><div class="muted">入場する現場を選ぶと、今の現場の退場と、選んだ現場への入場を同時に記録します。</div>' +
