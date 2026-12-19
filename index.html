@@ -380,7 +380,8 @@ async function viewRecords(month) {
       '<h2 style="margin-top:12px">' + esc(r.month) + '（' + esc(r.from) + '〜' + esc(r.to) + '）' + (r.closed ? ' 締め済み' : '') + '</h2>' +
       '<div class="kv"><span>出勤日数</span><b>' + r.totals.days + '日</b></div><div class="kv"><span>人工</span><b>' + r.totals.ninku + '</b></div>' +
       (A ? '<div class="kv"><span>時間合計</span><b>' + fmtMin(r.totals.workMin) + '</b></div>' : '') +
-      '<div class="kv"><span>早出／残業</span><b>' + r.totals.earlyMin + '分／' + r.totals.otMin + '分</b></div></div>';
+      (A ? '<div class="kv"><span>残業（承認済み）</span><b>' + fmtMin(r.totals.otMin) + '</b></div>' +
+        '<div class="kv"><span>7時間を超えた時間（申請なし含む）</span><b>' + fmtMin(r.totals.excessMin || 0) + '</b></div>' : '') + '</div>';
     html += '<div class="card"><h2>日ごとの記録</h2><table><tr><th>日</th><th>出</th><th>退</th>' + (A ? '<th>時間</th>' : '') + '<th>人工</th><th>現場</th></tr>' +
       (r.days.length ? r.days.map(d => '<tr><td>' + esc(d.date.slice(5)) + '(' + esc(d.youbi) + ')</td><td>' + esc(d.firstIn) + '</td><td>' + esc(d.lastOut) + '</td>' +
         (A ? '<td>' + (d.workMin ? fmtMin(d.workMin) : '') + '</td>' : '') + '<td>' + d.ninku + '</td><td>' + esc(d.sites || d.dayType) +
@@ -481,10 +482,31 @@ function viewHub() {
     '<button class="btn" id="h_contact">休み・遅刻・早退の連絡</button>' +
     (A ? '<button class="btn" id="h_paid">有給の申請（先の予定もOK）</button>' : '') +
     '<button class="btn" id="h_apply">打刻忘れ・間違いの申請</button>' +
-    '<div class="muted">打刻忘れの申請は管理者のLINEに通知されます。申請は管理者が承認すると記録に反映されます。</div></div>');
+    (A ? '<button class="btn" id="h_ot">残業・早出の申請（前もって）</button>' : '') +
+    '<div class="muted">打刻忘れ・残業の申請は管理者のLINEに通知されます。申請は管理者が承認すると記録に反映されます。</div></div>');
   document.getElementById('h_contact').onclick = viewContact;
   if (A) document.getElementById('h_paid').onclick = () => viewApply(null, '有給');
   document.getElementById('h_apply').onclick = () => viewApply(null, '事後申請');
+  if (A) document.getElementById('h_ot').onclick = viewOvertime;
+}
+
+function viewOvertime() {
+  const opts = Array.from({ length: 10 }, (_, i) => (i + 1) * 30).map(m => '<option value="' + m + '">' + (m >= 60 ? Math.floor(m / 60) + '時間' + (m % 60 ? (m % 60) + '分' : '') : m + '分') + '</option>').join('');
+  show('<div class="card"><h2>残業・早出の申請</h2>' +
+    '<div class="muted">残業・早出は、前もって申請して工事部長が承認した分だけ数えます。申請のない早出・居残りは、時刻は記録に残りますが残業にはならず、普通の出勤（1人工）として扱います。</div>' +
+    '<label class="f">日付</label><input type="date" id="o_date" value="' + today() + '">' +
+    '<label class="f">種類</label><select id="o_kind"><option>残業</option><option>早出</option><option>早出・残業</option></select>' +
+    '<label class="f">時間（合計）</label><select id="o_min">' + opts + '</select>' +
+    '<label class="f">理由</label><input type="text" id="o_reason" maxlength="200" placeholder="例：打設前の段取り、元請からの依頼">' +
+    '<button class="btn ok" id="o_send">申請する</button></div>');
+  document.getElementById('o_send').onclick = async () => {
+    if (!v('o_reason').trim()) { alert('理由を入力してください'); return; }
+    const btn = document.getElementById('o_send'); btn.disabled = true;
+    try {
+      const r = await api('apply', { kind: '残業・早出', date: v('o_date'), punchKind: v('o_kind'), minutes: Number(v('o_min')), reason: v('o_reason') });
+      show('<div class="info">' + esc(r.message) + '</div><button class="btn sub" onclick="route(\'records\')">記録を見る</button>');
+    } catch (e) { btn.disabled = false; alert(e.message); }
+  };
 }
 
 function viewContact() {
